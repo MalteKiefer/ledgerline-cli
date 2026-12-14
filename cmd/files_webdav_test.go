@@ -109,3 +109,37 @@ func TestMountHintMatchesPlatform(t *testing.T) {
 		t.Fatalf("hint does not carry the address: %q", hint)
 	}
 }
+
+func TestLocalDAVRejectsForeignHostAndBrowserOrigin(t *testing.T) {
+	const bound = "127.0.0.1:9800"
+	h := localDAV(bound, basicAuth("ledgerline", "pw", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })))
+	for _, tc := range []struct {
+		host, origin string
+		want         int
+	}{
+		{"example.test:9800", "", 403},
+		{bound, "https://example.test", 403},
+		{bound, "", 204},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), "GET", "http://"+tc.host+"/", nil)
+		r.SetBasicAuth("ledgerline", "pw")
+		r.Header.Set("Origin", tc.origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+			t.Fatalf("status = %d, want %d", w.Code, tc.want)
+		}
+	}
+}
+
+func TestWebDAVCommandCannotEnableNetworkWritesOrAnonymousAccess(t *testing.T) {
+	for _, arg := range []string{"--addr=0.0.0.0:9800", "--read-only=false", "--allow-remote", "--no-auth"} {
+		cmd := newFilesWebdavCommand()
+		cmd.SilenceUsage = true
+		cmd.SilenceErrors = true
+		cmd.SetArgs([]string{arg})
+		if err := cmd.ExecuteContext(t.Context()); err == nil {
+			t.Fatalf("unexpectedly accepted %q", arg)
+		}
+	}
+}

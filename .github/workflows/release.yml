@@ -78,7 +78,7 @@ jobs:
 
       - name: govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./...
 
       - name: Secret scan (gitleaks)
@@ -122,15 +122,15 @@ jobs:
       - name: Install NSIS
         run: sudo apt-get update && sudo apt-get install -y nsis
 
-      # Cross-compiles the CLI for every target plus the Windows tray GUI, then
+      # Cross-compiles the CLI for every target, then
       # wraps the Linux binaries into .deb/.rpm and the Windows ones into a
-      # setup .exe that installs both programs.
+      # setup .exe that installs the CLI.
       - name: Cross-compile binaries and build packages
         run: make package installer-windows
 
       - name: Generate checksums
         working-directory: dist
-        run: sha256sum ledgerline-cli-* ledgerline-cli_* ledgerline-gui-* > checksums.txt
+        run: sha256sum ledgerline-cli-* ledgerline-cli_* > checksums.txt
 
       # Provenance is only meaningful for a published artefact, and the
       # attestation API rejects a non-tag ref, so a dry run skips it.
@@ -141,7 +141,7 @@ jobs:
           subject-path: |
             dist/ledgerline-cli-*
             dist/ledgerline-cli_*
-            dist/ledgerline-gui-*
+
 
       # cosign-installer publishes no moving major tag; pin the exact release.
       # The cosign binary itself is held on the 2.x line on purpose: cosign 3
@@ -190,5 +190,5 @@ jobs:
             --title "$TAG" \
             --notes-file release-notes.md \
             --verify-tag \
-            dist/ledgerline-cli-* dist/ledgerline-cli_* dist/ledgerline-gui-* dist/checksums.txt \
+            dist/ledgerline-cli-* dist/ledgerline-cli_* dist/checksums.txt \
             dist/checksums.txt.sig dist/checksums.txt.pem

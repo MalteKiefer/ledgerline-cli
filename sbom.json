@@ -4,7 +4,7 @@
   "specVersion": "1.6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-08-21T07:10:53+02:00",
+    "timestamp": "2026-12-14T14:55:33+01:00",
     "tools": [
       {
         "vendor": "CycloneDX",
@@ -13,23 +13,23 @@
         "hashes": [
           {
             "alg": "MD5",
-            "content": "baf71c3f08bd80b0260a8326de95aff2"
+            "content": "9694b1ec62f3fb402b0922241d7e9cec"
           },
           {
             "alg": "SHA-1",
-            "content": "e7e013efc2b2bec93ee00b18e8d7310e7692deed"
+            "content": "ca17d4bb2a1e770e10de37ef7edc6452861cc3b7"
           },
           {
             "alg": "SHA-256",
-            "content": "65f5bfec4029ba9aca424ad8fddcbb20601769449df65bd88cfd7d4dc0409e03"
+            "content": "3825da150e498f525ce05e364673ba8b33456c4958765d5960477e7c70cc368e"
           },
           {
             "alg": "SHA-384",
-            "content": "611550336c43bf82e17c47edd4f4096db3cd71602a5ecfe10556eb007e6470fb74002648e3555190609c9459a4822571"
+            "content": "60c888a8543fcdc9eadd2e7e2b1204e1c8df73554db7d637a2aaca4ec4c4ed8c40e5c0df5ca328d011d18e56c08c92d9"
           },
           {
             "alg": "SHA-512",
-            "content": "8b507a114ed6049c13f677ae288806e1d19880f9531ea6f8f272ad0571060c720b20a5c74a5c5dad30f3eeefd76ce5ce646e54b60c14b398a16d9588e0f07a85"
+            "content": "832aaed5f3248b0afeeaf3a248e71848cb8f342144eaae1e35db32a5ab1acf60567d38841d98a39619833ca1128d0cd73d7b2a4b4e6fb33a2aa76031b80acbd5"
           }
         ],
         "externalReferences": [
@@ -45,11 +45,11 @@
       }
     ],
     "component": {
-      "bom-ref": "pkg:golang/github.com/MalteKiefer/ledgerline-cli@v0.7.5-0.20260724084006-e762a166e688?type=module",
+      "bom-ref": "pkg:golang/github.com/MalteKiefer/ledgerline-cli@v0.8.1?type=module",
       "type": "application",
       "name": "github.com/MalteKiefer/ledgerline-cli",
-      "version": "v0.7.5-0.20260724084006-e762a166e688",
-      "purl": "pkg:golang/github.com/MalteKiefer/ledgerline-cli@v0.7.5-0.20260724084006-e762a166e688?goarch=amd64\u0026goos=linux\u0026type=module",
+      "version": "v0.8.1",
+      "purl": "pkg:golang/github.com/MalteKiefer/ledgerline-cli@v0.8.1?goarch=amd64\u0026goos=linux\u0026type=module",
       "externalReferences": [
         {
           "url": "https://github.com/MalteKiefer/ledgerline-cli",
@@ -68,29 +68,6 @@
     }
   },
   "components": [
-    {
-      "bom-ref": "pkg:golang/fyne.io/systray@v1.12.2?type=module",
-      "type": "library",
-      "name": "fyne.io/systray",
-      "version": "v1.12.2",
-      "scope": "required",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "63c0d9c602c7b1542deab63d66b92483e8faed2eefbffd45daf88e58a3e955e0"
-        }
-      ],
-      "purl": "pkg:golang/fyne.io/systray@v1.12.2?goarch=amd64\u0026goos=linux\u0026type=module",
-      "evidence": {
-        "licenses": [
-          {
-            "license": {
-              "id": "Apache-2.0"
-            }
-          }
-        ]
-      }
-    },
     {
       "bom-ref": "pkg:golang/github.com/danieljoos/wincred@v1.2.3?type=module",
       "type": "library",
@@ -121,18 +98,18 @@
       }
     },
     {
-      "bom-ref": "pkg:golang/github.com/fsnotify/fsnotify@v1.9.0?type=module",
+      "bom-ref": "pkg:golang/github.com/fsnotify/fsnotify@v1.10.1?type=module",
       "type": "library",
       "name": "github.com/fsnotify/fsnotify",
-      "version": "v1.9.0",
+      "version": "v1.10.1",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d8c97e3893736d8093cecc6dbfcbca4850fd3db2639a1605d7893f8ca0bb4bd9"
+          "content": "6f4fd4cc07fdc91e6b85fdd13e6f607f77a104fa5fd2864a223b692abc79f47a"
         }
       ],
-      "purl": "pkg:golang/github.com/fsnotify/fsnotify@v1.9.0?goarch=amd64\u0026goos=linux\u0026type=module",
+      "purl": "pkg:golang/github.com/fsnotify/fsnotify@v1.10.1?goarch=amd64\u0026goos=linux\u0026type=module",
       "externalReferences": [
         {
           "url": "https://github.com/fsnotify/fsnotify",
@@ -208,55 +185,6 @@
       }
     },
     {
-      "bom-ref": "pkg:golang/github.com/jchv/go-webview2@v0.0.0-20260205173254-56598839c808?type=module",
-      "type": "library",
-      "name": "github.com/jchv/go-webview2",
-      "version": "v0.0.0-20260205173254-56598839c808",
-      "scope": "required",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "7ed9ec4ea2141f9ed740417e3e75d7f7efa79470b3764b81e736d6c8c32bb99a"
-        }
-      ],
-      "purl": "pkg:golang/github.com/jchv/go-webview2@v0.0.0-20260205173254-56598839c808?goarch=amd64\u0026goos=linux\u0026type=module",
-      "externalReferences": [
-        {
-          "url": "https://github.com/jchv/go-webview2",
-          "type": "vcs"
-        }
-      ],
-      "evidence": {
-        "licenses": [
-          {
-            "license": {
-              "id": "MIT"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "bom-ref": "pkg:golang/github.com/jchv/go-winloader@v0.0.0-20250406163304-c1995be93bd1?type=module",
-      "type": "library",
-      "name": "github.com/jchv/go-winloader",
-      "version": "v0.0.0-20250406163304-c1995be93bd1",
-      "scope": "required",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "9e3b8b45c8c0b8c2abee42370fce405d6930ebffaff4fc2d57a33aa35d6c5874"
-        }
-      ],
-      "purl": "pkg:golang/github.com/jchv/go-winloader@v0.0.0-20250406163304-c1995be93bd1?goarch=amd64\u0026goos=linux\u0026type=module",
-      "externalReferences": [
-        {
-          "url": "https://github.com/jchv/go-winloader",
-          "type": "vcs"
-        }
-      ]
-    },
-    {
       "bom-ref": "pkg:golang/github.com/spf13/cobra@v1.10.2?type=module",
       "type": "library",
       "name": "github.com/spf13/cobra",
@@ -315,18 +243,18 @@
       }
     },
     {
-      "bom-ref": "pkg:golang/github.com/zalando/go-keyring@v0.2.8?type=module",
+      "bom-ref": "pkg:golang/github.com/zalando/go-keyring@v0.2.9?type=module",
       "type": "library",
       "name": "github.com/zalando/go-keyring",
-      "version": "v0.2.8",
+      "version": "v0.2.9",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "eac0ff51ca65ee336ad74accda982a4ecd2c67d577a8caea7c8232e583dc707b"
+          "content": "1db057bac8ab737dad96efe3a803f87cefe8515b0090dbbf0a794f2f2a17cab8"
         }
       ],
-      "purl": "pkg:golang/github.com/zalando/go-keyring@v0.2.8?goarch=amd64\u0026goos=linux\u0026type=module",
+      "purl": "pkg:golang/github.com/zalando/go-keyring@v0.2.9?goarch=amd64\u0026goos=linux\u0026type=module",
       "externalReferences": [
         {
           "url": "https://github.com/zalando/go-keyring",
@@ -344,18 +272,41 @@
       }
     },
     {
-      "bom-ref": "pkg:golang/golang.org/x/net@v0.58.0?type=module",
+      "bom-ref": "pkg:golang/golang.org/x/crypto@v0.61.0?type=module",
+      "type": "library",
+      "name": "golang.org/x/crypto",
+      "version": "v0.61.0",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f8d3340be57a8a4d56ea0f887e738296e4bfa0c7bdc5172c50f58be504662ea5"
+        }
+      ],
+      "purl": "pkg:golang/golang.org/x/crypto@v0.61.0?goarch=amd64\u0026goos=linux\u0026type=module",
+      "evidence": {
+        "licenses": [
+          {
+            "license": {
+              "id": "BSD-Source-Code"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "pkg:golang/golang.org/x/net@v0.65.0?type=module",
       "type": "library",
       "name": "golang.org/x/net",
-      "version": "v0.58.0",
+      "version": "v0.65.0",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ca7586eeba988b871ca5312e3d9d901961e4b5510cf433028fdcb30c4d10ed3a"
+          "content": "36264af795325a93d221e655b25e47db3f9af2a2246dd82a5b4164940d81a66c"
         }
       ],
-      "purl": "pkg:golang/golang.org/x/net@v0.58.0?goarch=amd64\u0026goos=linux\u0026type=module",
+      "purl": "pkg:golang/golang.org/x/net@v0.65.0?goarch=amd64\u0026goos=linux\u0026type=module",
       "evidence": {
         "licenses": [
           {
@@ -367,18 +318,18 @@
       }
     },
     {
-      "bom-ref": "pkg:golang/golang.org/x/sys@v0.47.0?type=module",
+      "bom-ref": "pkg:golang/golang.org/x/sys@v0.51.0?type=module",
       "type": "library",
       "name": "golang.org/x/sys",
-      "version": "v0.47.0",
+      "version": "v0.51.0",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a3b5c63af6500800c1410e18ed536ad9d456411ec998e516f0ac71e19b0d816b"
+          "content": "1a241b239488b0f2ba8a3bc76c425371c1df569bb535e50ece4d88d288e453fb"
         }
       ],
-      "purl": "pkg:golang/golang.org/x/sys@v0.47.0?goarch=amd64\u0026goos=linux\u0026type=module",
+      "purl": "pkg:golang/golang.org/x/sys@v0.51.0?goarch=amd64\u0026goos=linux\u0026type=module",
       "evidence": {
         "licenses": [
           {
@@ -390,18 +341,18 @@
       }
     },
     {
-      "bom-ref": "pkg:golang/golang.org/x/term@v0.45.0?type=module",
+      "bom-ref": "pkg:golang/golang.org/x/term@v0.49.0?type=module",
       "type": "library",
       "name": "golang.org/x/term",
-      "version": "v0.45.0",
+      "version": "v0.49.0",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3705b2066a0909b7d31e9c6b5a867d0bafd5c4e7fb89cdb5f48f3165915dadfd"
+          "content": "a16dca56500d8a3757102e796e0a1a35d51e3f94703e3dd695f73e238d6adfe5"
         }
       ],
-      "purl": "pkg:golang/golang.org/x/term@v0.45.0?goarch=amd64\u0026goos=linux\u0026type=module",
+      "purl": "pkg:golang/golang.org/x/term@v0.49.0?goarch=amd64\u0026goos=linux\u0026type=module",
       "evidence": {
         "licenses": [
           {
@@ -415,58 +366,36 @@
   ],
   "dependencies": [
     {
-      "ref": "pkg:golang/github.com/MalteKiefer/ledgerline-cli@v0.7.5-0.20260724084006-e762a166e688?type=module",
+      "ref": "pkg:golang/github.com/MalteKiefer/ledgerline-cli@v0.8.1?type=module",
       "dependsOn": [
-        "pkg:golang/fyne.io/systray@v1.12.2?type=module",
-        "pkg:golang/github.com/fsnotify/fsnotify@v1.9.0?type=module",
-        "pkg:golang/github.com/jchv/go-webview2@v0.0.0-20260205173254-56598839c808?type=module",
+        "pkg:golang/github.com/fsnotify/fsnotify@v1.10.1?type=module",
         "pkg:golang/github.com/spf13/cobra@v1.10.2?type=module",
-        "pkg:golang/github.com/zalando/go-keyring@v0.2.8?type=module",
-        "pkg:golang/golang.org/x/net@v0.58.0?type=module",
-        "pkg:golang/golang.org/x/sys@v0.47.0?type=module",
-        "pkg:golang/golang.org/x/term@v0.45.0?type=module"
-      ]
-    },
-    {
-      "ref": "pkg:golang/fyne.io/systray@v1.12.2?type=module",
-      "dependsOn": [
-        "pkg:golang/github.com/godbus/dbus/v5@v5.2.2?type=module",
-        "pkg:golang/golang.org/x/sys@v0.47.0?type=module"
+        "pkg:golang/github.com/zalando/go-keyring@v0.2.9?type=module",
+        "pkg:golang/golang.org/x/crypto@v0.61.0?type=module",
+        "pkg:golang/golang.org/x/net@v0.65.0?type=module",
+        "pkg:golang/golang.org/x/term@v0.49.0?type=module"
       ]
     },
     {
       "ref": "pkg:golang/github.com/danieljoos/wincred@v1.2.3?type=module",
       "dependsOn": [
-        "pkg:golang/golang.org/x/sys@v0.47.0?type=module"
+        "pkg:golang/golang.org/x/sys@v0.51.0?type=module"
       ]
     },
     {
-      "ref": "pkg:golang/github.com/fsnotify/fsnotify@v1.9.0?type=module",
+      "ref": "pkg:golang/github.com/fsnotify/fsnotify@v1.10.1?type=module",
       "dependsOn": [
-        "pkg:golang/golang.org/x/sys@v0.47.0?type=module"
+        "pkg:golang/golang.org/x/sys@v0.51.0?type=module"
       ]
     },
     {
       "ref": "pkg:golang/github.com/godbus/dbus/v5@v5.2.2?type=module",
       "dependsOn": [
-        "pkg:golang/golang.org/x/sys@v0.47.0?type=module"
+        "pkg:golang/golang.org/x/sys@v0.51.0?type=module"
       ]
     },
     {
       "ref": "pkg:golang/github.com/inconshreveable/mousetrap@v1.1.0?type=module"
-    },
-    {
-      "ref": "pkg:golang/github.com/jchv/go-webview2@v0.0.0-20260205173254-56598839c808?type=module",
-      "dependsOn": [
-        "pkg:golang/github.com/jchv/go-winloader@v0.0.0-20250406163304-c1995be93bd1?type=module",
-        "pkg:golang/golang.org/x/sys@v0.47.0?type=module"
-      ]
-    },
-    {
-      "ref": "pkg:golang/github.com/jchv/go-winloader@v0.0.0-20250406163304-c1995be93bd1?type=module",
-      "dependsOn": [
-        "pkg:golang/golang.org/x/sys@v0.47.0?type=module"
-      ]
     },
     {
       "ref": "pkg:golang/github.com/spf13/cobra@v1.10.2?type=module",
@@ -479,27 +408,36 @@
       "ref": "pkg:golang/github.com/spf13/pflag@v1.0.10?type=module"
     },
     {
-      "ref": "pkg:golang/github.com/zalando/go-keyring@v0.2.8?type=module",
+      "ref": "pkg:golang/github.com/zalando/go-keyring@v0.2.9?type=module",
       "dependsOn": [
         "pkg:golang/github.com/danieljoos/wincred@v1.2.3?type=module",
         "pkg:golang/github.com/godbus/dbus/v5@v5.2.2?type=module",
-        "pkg:golang/golang.org/x/sys@v0.47.0?type=module"
+        "pkg:golang/golang.org/x/sys@v0.51.0?type=module"
       ]
     },
     {
-      "ref": "pkg:golang/golang.org/x/net@v0.58.0?type=module",
+      "ref": "pkg:golang/golang.org/x/crypto@v0.61.0?type=module",
       "dependsOn": [
-        "pkg:golang/golang.org/x/sys@v0.47.0?type=module",
-        "pkg:golang/golang.org/x/term@v0.45.0?type=module"
+        "pkg:golang/golang.org/x/net@v0.65.0?type=module",
+        "pkg:golang/golang.org/x/sys@v0.51.0?type=module",
+        "pkg:golang/golang.org/x/term@v0.49.0?type=module"
       ]
     },
     {
-      "ref": "pkg:golang/golang.org/x/sys@v0.47.0?type=module"
+      "ref": "pkg:golang/golang.org/x/net@v0.65.0?type=module",
+      "dependsOn": [
+        "pkg:golang/golang.org/x/crypto@v0.61.0?type=module",
+        "pkg:golang/golang.org/x/sys@v0.51.0?type=module",
+        "pkg:golang/golang.org/x/term@v0.49.0?type=module"
+      ]
     },
     {
-      "ref": "pkg:golang/golang.org/x/term@v0.45.0?type=module",
+      "ref": "pkg:golang/golang.org/x/sys@v0.51.0?type=module"
+    },
+    {
+      "ref": "pkg:golang/golang.org/x/term@v0.49.0?type=module",
       "dependsOn": [
-        "pkg:golang/golang.org/x/sys@v0.47.0?type=module"
+        "pkg:golang/golang.org/x/sys@v0.51.0?type=module"
       ]
     }
   ]

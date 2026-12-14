@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -17,125 +19,103 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/net/webdav"
 
 	"github.com/MalteKiefer/ledgerline-cli/internal/audit"
 	"github.com/MalteKiefer/ledgerline-cli/internal/webdavfs"
 )
 
-// newFilesWebdavCommand serves the remote Files module as a local WebDAV
-// endpoint so the operating system can mount it as a network drive. Every
-// operation is a REST call against the server; the only local state is the temp
-// file of a body currently in flight.
+// A DAV mount has its own one-time password, never the API token or vault key.
 func newFilesWebdavCommand() *cobra.Command {
 	var addr, user string
-	var readOnly, noAuth, allowRemote bool
+	var readOnly bool
 	cmd := &cobra.Command{
-		Use:   "webdav",
-		Short: "Serve the remote files as a local WebDAV drive to mount",
-		Long: "Serve the remote Files module over WebDAV on a local address so the\n" +
-			"operating system can mount it as a network drive. The endpoint is\n" +
-			"protected by generated Basic-auth credentials and bound to loopback\n" +
-			"unless told otherwise; it runs until interrupted.",
+		Use: "webdav", Short: "Mount encrypted files locally over read-only WebDAV",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			host, _, err := net.SplitHostPort(addr)
-			if err != nil {
-				return fmt.Errorf("--addr must be host:port: %w", err)
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil || !isLoopbackHost(host) {
+				return errors.New("--addr requires a loopback host and port")
 			}
-			loopback := isLoopbackHost(host)
-			if !loopback && !allowRemote {
-				return errors.New("--addr is not loopback; pass --allow-remote to expose the mount on the network (anyone who can reach it and has the credentials gets your files)")
+			if host == "localhost" {
+				host = "127.0.0.1"
 			}
-			if !loopback && noAuth {
-				return errors.New("--no-auth is refused on a non-loopback address")
+			if !readOnly {
+				return errors.New("the encrypted WebDAV mount is read-only")
 			}
-
-			// A local socket is reachable by every user on this host, so the
-			// endpoint requires credentials by default. --no-auth is an explicit
-			// opt-out for a single-user machine.
-			password := ""
-			if !noAuth {
-				password, err = randomPassword()
-				if err != nil {
-					return err
-				}
+			if user == "" || strings.Trim(user, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != "" {
+				return errors.New("invalid WebDAV username")
 			}
-
-			client, err := authedClient(cmd.Context())
+			password, err := randomPassword()
 			if err != nil {
 				return err
 			}
-			handler := &webdav.Handler{
-				FileSystem: webdavfs.New(client, readOnly),
-				LockSystem: webdav.NewMemLS(),
-			}
-			out := cmd.OutOrStdout()
-			var mux http.Handler = handler
-			if !noAuth {
-				mux = basicAuth(user, password, handler)
-			}
-			server := &http.Server{
-				Addr:              addr,
-				Handler:           mux,
-				ReadHeaderTimeout: 20 * time.Second,
-			}
-
-			// A ListenConfig-based listen binds under the command's context, so a
-			// cancelled command cannot leave the socket open.
-			listenCfg := &net.ListenConfig{}
-			listener, err := listenCfg.Listen(cmd.Context(), "tcp", addr)
-			if err != nil {
-				return err
-			}
-			url := "http://" + listener.Addr().String() + "/"
-			fmt.Fprintf(out, "Serving %s over WebDAV at %s", client.BaseURL(), url)
-			if readOnly {
-				fmt.Fprint(out, " (read-only)")
-			}
-			fmt.Fprintln(out)
-			if noAuth {
-				fmt.Fprintln(out, "WARNING: no authentication — every local user can read and write your files through this endpoint.")
-			} else {
-				fmt.Fprintf(out, "User: %s\nPassword: %s\n", user, password)
-			}
-			fmt.Fprint(out, mountHint(url, user))
-			fmt.Fprintln(out, "Press Ctrl-C to stop.")
-
-			auditLog().Log(audit.Event{
-				Event: "files.webdav.serve", Outcome: audit.OutcomeStart,
-				Target: listener.Addr().String(),
-				Detail: fmt.Sprintf("read_only=%t auth=%t", readOnly, !noAuth),
-			})
-
-			// Serve until the context is cancelled (Ctrl-C) and then shut down
-			// cleanly so an in-flight upload is not cut mid-body.
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			errCh := make(chan error, 1)
-			go func() { errCh <- server.Serve(listener) }()
+			client, err := authedClient(ctx)
+			if err != nil {
+				return err
+			}
+			vk, err := unlockVault(cmd, client)
+			if err != nil {
+				return err
+			}
+			defer clear(vk)
+			handler, err := webdavfs.New(ctx, client, vk, shardCache("files-shards"))
+			if err != nil {
+				return err
+			}
+			listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", net.JoinHostPort(host, port))
+			if err != nil {
+				return err
+			}
+			bound := listener.Addr().String()
+			server := &http.Server{
+				Handler:           localDAV(bound, basicAuth(user, password, handler)),
+				BaseContext:       func(net.Listener) context.Context { return ctx },
+				ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+				WriteTimeout: 10 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10,
+				ErrorLog: log.New(io.Discard, "", 0),
+			}
+			url := "http://" + bound + "/"
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "Serving read-only WebDAV at %s\nUser: %s\nPassword: %s\n", url, user, password)
+			fmt.Fprint(out, mountHint(url, user))
+			fmt.Fprintln(out, "Press Ctrl-C to stop.")
+			auditLog().Log(audit.Event{Event: "files.webdav.serve", Outcome: audit.OutcomeStart, Detail: "read_only=true auth=true"})
+			done := make(chan error, 1)
+			go func() { done <- server.Serve(listener) }()
 			select {
-			case serr := <-errCh:
-				if errors.Is(serr, http.ErrServerClosed) {
-					return nil
-				}
-				return serr
+			case err := <-done:
+				stop()
+				_ = server.Shutdown(context.Background())
+				return err
 			case <-ctx.Done():
-				shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				defer cancel()
-				_ = server.Shutdown(shutdownCtx)
-				auditLog().Log(audit.Event{Event: "files.webdav.serve", Outcome: audit.OutcomeOK})
-				fmt.Fprintln(out, "Stopped.")
-				return nil
+				// Finish handlers before clearing the shared vault key.
+				err := server.Shutdown(context.Background())
+				if err == nil {
+					auditLog().Log(audit.Event{Event: "files.webdav.serve", Outcome: audit.OutcomeOK})
+				}
+				return err
 			}
 		},
 	}
-	cmd.Flags().StringVar(&addr, "addr", "127.0.0.1:9800", "address to serve on (host:port)")
-	cmd.Flags().StringVar(&user, "user", "ledgerline", "Basic-auth user name for the local endpoint")
-	cmd.Flags().BoolVar(&readOnly, "read-only", false, "refuse every write through the mount")
-	cmd.Flags().BoolVar(&noAuth, "no-auth", false, "serve without Basic auth (loopback only)")
-	cmd.Flags().BoolVar(&allowRemote, "allow-remote", false, "allow binding a non-loopback address")
+	cmd.Flags().StringVar(&addr, "addr", "127.0.0.1:9800", "loopback address to serve on (host:port)")
+	cmd.Flags().StringVar(&user, "user", "ledgerline", "Basic-auth username")
+	cmd.Flags().BoolVar(&readOnly, "read-only", true, "only read-only mounts are supported")
 	return cmd
+}
+
+func localDAV(bound string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Host != bound || r.Header.Get("Origin") != "" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // isLoopbackHost reports whether the bind host stays on this machine. An empty
@@ -187,10 +167,10 @@ func mountHint(url, user string) string {
 		b.WriteString("  net use Z: " + strings.TrimSuffix(url, "/") + " /user:" + user + "\n")
 		b.WriteString("  (unmount: net use Z: /delete)\n")
 	case "darwin":
-		b.WriteString("  open " + url + "        # Finder: Go > Connect to Server\n")
+		b.WriteString("  Finder: Go > Connect to Server > " + url + "\n")
 		b.WriteString("  or: mount_webdav -i " + url + " /Volumes/ledgerline\n")
 	default:
-		b.WriteString("  gio mount " + url + "\n")
+		b.WriteString("  gio mount " + strings.Replace(url, "http://", "dav://", 1) + "\n")
 		b.WriteString("  or: sudo mount -t davfs " + url + " /mnt/ledgerline\n")
 	}
 	return b.String()

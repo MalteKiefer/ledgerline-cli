@@ -4,9 +4,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zalando/go-keyring"
 )
@@ -69,18 +69,6 @@ func TestConfigFileIsOwnerOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS == "windows" {
-		// Windows has no POSIX mode bits: the 0600 passed to os.WriteFile only
-		// maps to the read-only attribute and Stat reports 0666 regardless. The
-		// fallback file's confidentiality there comes from the NTFS ACL of the
-		// per-user config directory (under %LOCALAPPDATA%), and the primary
-		// credential store on Windows is wincred, not this file. So assert the
-		// file was written and stop — a mode assertion would be meaningless.
-		if !info.Mode().IsRegular() {
-			t.Fatalf("config is not a regular file: %v", info.Mode())
-		}
-		return
-	}
 	if perm := info.Mode().Perm(); perm != 0o600 {
 		t.Fatalf("config perms = %o, want 600", perm)
 	}
@@ -110,5 +98,89 @@ func TestClearRemovesEverything(t *testing.T) {
 	// Clearing again is a no-op, not an error.
 	if err := Clear(); err != nil {
 		t.Fatalf("second Clear: %v", err)
+	}
+}
+
+func TestVaultKeyCacheRoundTrip(t *testing.T) {
+	isolate(t)
+	if _, err := Save(sample()); err != nil {
+		t.Fatal(err)
+	}
+	vk := rep32(0x5a)
+	if err := SaveVaultKey(vk, timeNowPlus(time.Hour), [32]byte{1}); err != nil {
+		t.Fatalf("SaveVaultKey: %v", err)
+	}
+	got, exp, err := LoadVaultKey(testBinding)
+	if err != nil {
+		t.Fatalf("LoadVaultKey: %v", err)
+	}
+	if string(got) != string(vk) || exp.Before(timeNowPlus(time.Minute)) {
+		t.Fatalf("cache mismatch: got %x exp %v", got, exp)
+	}
+}
+
+func TestVaultKeyCacheExpires(t *testing.T) {
+	isolate(t)
+	Save(sample())
+	if err := SaveVaultKey(rep32(1), timeNowPlus(-time.Hour), [32]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadVaultKey(testBinding); !errors.Is(err, ErrNoVaultKey) {
+		t.Fatalf("expired cache should be ErrNoVaultKey, got %v", err)
+	}
+}
+
+func TestLogoutClearsVaultKey(t *testing.T) {
+	isolate(t)
+	Save(sample())
+	SaveVaultKey(rep32(2), timeNowPlus(time.Hour), [32]byte{1})
+	if err := Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadVaultKey(testBinding); !errors.Is(err, ErrNoVaultKey) {
+		t.Fatalf("logout should clear the vault key, got %v", err)
+	}
+}
+
+func rep32(b byte) []byte {
+	out := make([]byte, 32)
+	for i := range out {
+		out[i] = b
+	}
+	return out
+}
+
+func timeNowPlus(d time.Duration) time.Time { return time.Now().Add(d) }
+
+func testBinding() ([32]byte, error) { return [32]byte{1}, nil }
+
+func TestKeyringUnavailableNeverStoresBearer(t *testing.T) {
+	dir := isolate(t)
+	keyring.MockInitWithError(errors.New("locked"))
+	if _, err := Save(sample()); err == nil {
+		t.Fatal("expected unavailable keyring error")
+	}
+	if _, err := os.Stat(filepath.Join(dir, fileName)); !os.IsNotExist(err) {
+		t.Fatal("unexpected fallback file")
+	}
+}
+
+func TestCacheRequiresCurrentOnlineBinding(t *testing.T) {
+	isolate(t)
+	if _, err := Save(sample()); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveVaultKey(rep32(1), timeNowPlus(time.Hour), [32]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	unavailable := errors.New("offline")
+	if vk, _, err := LoadVaultKey(func() ([32]byte, error) { return [32]byte{}, unavailable }); vk != nil || !errors.Is(err, unavailable) {
+		t.Fatal("released offline key")
+	}
+	if vk, _, err := LoadVaultKey(func() ([32]byte, error) { return [32]byte{2}, nil }); vk != nil || !errors.Is(err, ErrNoVaultKey) {
+		t.Fatal("released stale key")
+	}
+	if vk, _, err := LoadVaultKey(testBinding); vk != nil || !errors.Is(err, ErrNoVaultKey) {
+		t.Fatal("did not evict rotated key")
 	}
 }

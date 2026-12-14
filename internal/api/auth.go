@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"io"
 	"strconv"
 )
 
@@ -43,37 +42,10 @@ type DisplayPreferences struct {
 // files+gallery byte limit; nil means unlimited (the server sends null whenever
 // either dimension is uncapped).
 type Usage struct {
-	// Used is the combined figure the quota applies to. The server sends this
-	// one; reading `files`/`gallery` instead is what made the tray report 0 B
-	// against a real account.
-	Used  int64  `json:"used"`
-	Quota *int64 `json:"quota"`
-
-	// Files and Gallery are the per-module breakdown. Older servers do not send
-	// them, so they are pointers: absent is "unknown", not "zero" — a tray must
-	// not claim an empty gallery it was never told about.
-	Files   *int64 `json:"files"`
-	Gallery *int64 `json:"gallery"`
+	Files   int64  `json:"files"`
+	Gallery int64  `json:"gallery"`
+	Quota   *int64 `json:"quota"`
 }
-
-// Total is the combined usage, falling back to the parts when a server reports
-// only the breakdown.
-func (u Usage) Total() int64 {
-	if u.Used > 0 {
-		return u.Used
-	}
-	var sum int64
-	if u.Files != nil {
-		sum += *u.Files
-	}
-	if u.Gallery != nil {
-		sum += *u.Gallery
-	}
-	return sum
-}
-
-// HasBreakdown reports whether the server told us how the usage splits.
-func (u Usage) HasBreakdown() bool { return u.Files != nil || u.Gallery != nil }
 
 // Device is one connected device (Sanctum token) from GET /api/v1/devices.
 type Device struct {
@@ -117,7 +89,14 @@ type PairResult struct {
 // code is expired, unknown, or already claimed.
 func (c *Client) ClaimPair(ctx context.Context, code, deviceName string) error {
 	body := map[string]string{"code": code, "device_name": deviceName}
-	return c.request(ctx, "POST", "/api/v1/auth/pair", body, nil)
+	var resp pairPollResponse
+	if err := c.request(ctx, "POST", "/api/v1/auth/pair", body, &resp); err != nil {
+		return err
+	}
+	if resp.Status != PairPending || resp.Token != "" {
+		return errors.New("invalid pairing response")
+	}
+	return nil
 }
 
 // PollPair polls the pairing with the given code. While the owner has not yet
@@ -131,55 +110,13 @@ func (c *Client) PollPair(ctx context.Context, code string) (PairStatus, *PairRe
 	if err := c.request(ctx, "POST", "/api/v1/auth/pair/collect", map[string]string{"code": code}, &resp); err != nil {
 		return "", nil, err
 	}
-	if resp.Status != PairApproved || resp.Token == "" {
+	if resp.Status == PairPending && resp.Token == "" {
 		return PairPending, nil, nil
 	}
+	if resp.Status != PairApproved || resp.Token == "" || resp.User.ID <= 0 {
+		return "", nil, errors.New("invalid pairing approval")
+	}
 	return PairApproved, &PairResult{Token: resp.Token, User: resp.User}, nil
-}
-
-// LoginRequest is a password sign-in. Code and RecoveryCode are the account's
-// second factor; exactly one of them is sent, and only when the server asked
-// for it. InstallID makes the server register this installation as a device
-// (revocable, wipeable, and replacing its own previous slot) instead of minting
-// a bare token.
-type LoginRequest struct {
-	Email        string `json:"email"`
-	Password     string `json:"password"`
-	Code         string `json:"code,omitempty"`
-	RecoveryCode string `json:"recovery_code,omitempty"`
-	DeviceName   string `json:"device_name,omitempty"`
-	InstallID    string `json:"install_id,omitempty"`
-	AppVersion   string `json:"app_version,omitempty"`
-	OSVersion    string `json:"os_version,omitempty"`
-}
-
-// LoginResult carries the issued bearer and the identity behind it.
-type LoginResult struct {
-	Token string
-	User  User
-}
-
-// Login exchanges credentials for a device-scoped bearer token.
-//
-// Failure modes worth branching on, all *APIError:
-//   - 422 with TwoFactor: the account has a confirmed second factor and none was
-//     supplied (or it was wrong). Ask for it and retry the same call.
-//   - 422 otherwise: wrong credentials — deliberately indistinguishable from a
-//     blocked account, so do not guess which it was in the message.
-//   - 403 with Code "verify-email": the address is unverified; no token exists
-//     to hand out until it is.
-func (c *Client) Login(ctx context.Context, req LoginRequest) (LoginResult, error) {
-	var resp struct {
-		Token string `json:"token"`
-		User  User   `json:"user"`
-	}
-	if err := c.request(ctx, "POST", "/api/v1/auth/login", req, &resp); err != nil {
-		return LoginResult{}, err
-	}
-	if resp.Token == "" {
-		return LoginResult{}, errors.New("the server accepted the credentials but issued no token")
-	}
-	return LoginResult{Token: resp.Token, User: resp.User}, nil
 }
 
 // Me returns the authenticated user, storage usage, and whether the owner has
@@ -195,14 +132,6 @@ func (c *Client) Me(ctx context.Context) (User, Usage, bool, error) {
 		return User{}, Usage{}, false, err
 	}
 	return resp.User, resp.Usage, resp.Wipe, nil
-}
-
-// Avatar streams the account's profile picture (PNG/JPEG bytes) to w. Only
-// meaningful when User.HasAvatar is true; a missing avatar is a 404, which the
-// caller can treat as "show initials instead". The image is non-secret display
-// data, like the display name. GET /avatar.
-func (c *Client) Avatar(ctx context.Context, w io.Writer) error {
-	return c.getStream(ctx, "/api/v1/avatar", w)
 }
 
 // Heartbeat reports this client's sync activity (state is "idle" or "syncing",
@@ -242,7 +171,13 @@ func (c *Client) RevokeDevice(ctx context.Context, id int64) error {
 }
 
 // WipeDevice flags a device for remote wipe: its next /me or /device/heartbeat
-// returns wipe=true, prompting that client to erase local data and log out.
+// returns wipe=true, prompting that client to erase local vault data and log out.
 func (c *Client) WipeDevice(ctx context.Context, id int64) error {
 	return c.request(ctx, "POST", "/api/v1/devices/"+strconv.FormatInt(id, 10)+"/wipe", nil, nil)
+}
+
+// MatchesCredential allows a running service to detect a local logout or
+// re-pair without exposing its own bearer to the caller.
+func (c *Client) MatchesCredential(server, token string) bool {
+	return c.BaseURL() == server && token != "" && c.token == token
 }

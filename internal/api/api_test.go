@@ -112,7 +112,7 @@ func TestMeSendsBearerAndDecodes(t *testing.T) {
 		if got := r.Header.Get("Authorization"); got != "Bearer tok-xyz" {
 			t.Errorf("Authorization = %q", got)
 		}
-		w.Write([]byte(`{"user":{"id":1,"name":"Bob","email":"b@x.io"},"usage":{"used":6144,"quota":8192,"files":2048,"gallery":4096}}`))
+		w.Write([]byte(`{"user":{"id":1,"name":"Bob","email":"b@x.io"},"usage":{"files":2048,"gallery":4096}}`))
 	}))
 	defer srv.Close()
 
@@ -124,39 +124,8 @@ func TestMeSendsBearerAndDecodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Me: %v", err)
 	}
-	if user.Name != "Bob" || usage.Used != 6144 || usage.Total() != 6144 {
+	if user.Name != "Bob" || usage.Files != 2048 || usage.Gallery != 4096 {
 		t.Fatalf("unexpected: user=%+v usage=%+v", user, usage)
-	}
-	if usage.Files == nil || *usage.Files != 2048 || usage.Gallery == nil || *usage.Gallery != 4096 {
-		t.Fatalf("breakdown = %+v", usage)
-	}
-}
-
-// TestMeWithoutTheBreakdownIsNotReadAsZero is the shape the server actually
-// sends today: {used, quota} and nothing per module. Reading the absent fields
-// as zero is what made the tray report "Files: 0 B" for a full account.
-func TestMeWithoutTheBreakdownIsNotReadAsZero(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Write([]byte(`{"user":{"id":1},"usage":{"used":123456789,"quota":null}}`))
-	}))
-	defer srv.Close()
-
-	c, err := New(srv.URL, WithToken("t"), WithHTTPClient(srv.Client()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, usage, _, err := c.Me(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if usage.Total() != 123456789 {
-		t.Fatalf("total = %d", usage.Total())
-	}
-	if usage.HasBreakdown() {
-		t.Fatalf("claimed a per-module breakdown it was never sent: %+v", usage)
-	}
-	if usage.Quota != nil {
-		t.Fatalf("quota = %v, want unlimited", *usage.Quota)
 	}
 }
 
@@ -184,8 +153,7 @@ func TestValidationErrorExposesFields(t *testing.T) {
 	c := testClient(t, srv)
 	err := c.ClaimPair(context.Background(), "", "dev")
 	var apiErr *APIError
-	ok := errors.As(err, &apiErr)
-	if !ok {
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *APIError, got %T", err)
 	}
 	if apiErr.StatusCode != 422 || len(apiErr.Fields["code"]) != 1 {
@@ -209,11 +177,12 @@ func TestRetriesTransientStatusesThenSucceeds(t *testing.T) {
 			defer srv.Close()
 
 			c := testClient(t, srv)
-			if _, _, _, err := c.Me(context.Background()); err != nil {
-				t.Fatalf("request after retries: %v", err)
+			v, err := c.SaveGalleryStore(context.Background(), "ciphertext", 3, nil)
+			if err != nil {
+				t.Fatalf("save after retries: %v", err)
 			}
-			if calls != 3 {
-				t.Fatalf("calls=%d, want 3", calls)
+			if v != 7 || calls != 3 {
+				t.Fatalf("version=%d calls=%d, want 7 and 3", v, calls)
 			}
 		})
 	}
@@ -240,11 +209,12 @@ func TestRetriesTransientTransportError(t *testing.T) {
 	defer srv.Close()
 
 	c := testClient(t, srv)
-	if _, _, _, err := c.Me(context.Background()); err != nil {
-		t.Fatalf("request after transport retry: %v", err)
+	v, err := c.SaveGalleryStore(context.Background(), "ciphertext", 3, nil)
+	if err != nil {
+		t.Fatalf("save after transport retry: %v", err)
 	}
-	if calls != 2 {
-		t.Fatalf("calls=%d, want 2", calls)
+	if v != 9 || calls != 2 {
+		t.Fatalf("version=%d calls=%d, want 9 and 2", v, calls)
 	}
 }
 
@@ -259,7 +229,7 @@ func TestGivesUpAfterMaxRetries(t *testing.T) {
 	c := testClient(t, srv)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, _, _, err := c.Me(ctx)
+	_, err := c.SaveGalleryStore(ctx, "ciphertext", 3, nil)
 	if Status(err) != http.StatusTooManyRequests && !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected a 429 or deadline after exhausting retries, got %v", err)
 	}
@@ -276,4 +246,30 @@ func testClient(t *testing.T, srv *httptest.Server) *Client {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// captureBody starts a mock store server that decodes the PUT body into
+// gotBody (a pointer set by the caller) and always answers a version bump.
+func captureBody(t *testing.T, gotBody *map[string]json.RawMessage) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"version":2}`))
+	}))
+}
+
+func TestSealedRootWireFields(t *testing.T) {
+	var body map[string]json.RawMessage
+	srv := captureBody(t, &body)
+	defer srv.Close()
+	c := testClient(t, srv)
+	for _, save := range []func(context.Context, string, int64, []string) (int64, error){c.SaveGalleryStore, c.SaveFilesStore} {
+		if _, err := save(context.Background(), "ct", 1, nil); err != nil {
+			t.Fatal(err)
+		}
+		if len(body) != 3 || string(body["shards"]) != "[]" || string(body["version"]) != "1" || string(body["ciphertext"]) != `"ct"` {
+			t.Fatalf("unexpected root payload %s", body)
+		}
+	}
 }

@@ -1,10 +1,9 @@
-; Windows installer for Ledgerline: the CLI and the tray GUI in one setup.
+; Windows installer for Ledgerline: the encrypted CLI.
 ;
 ; Built by `make installer-windows`, which passes the version and the binary
 ; paths in with /D so this script stays free of build-time knowledge:
 ;   makensis -DVERSION=0.7.5 \
 ;            -DCLI_EXE=../../dist/ledgerline-cli-0.7.5-windows-amd64.exe \
-;            -DGUI_EXE=../../dist/ledgerline-gui-0.7.5-windows-amd64.exe \
 ;            -DOUTFILE=../../dist/ledgerline-setup-0.7.5-amd64.exe installer.nsi
 ;
 ; NSIS is used rather than WiX/MSI because it cross-builds on the Linux release
@@ -28,15 +27,12 @@ ManifestDPIAware true
   !define ICON "ledgerline.ico"
 !endif
 
-!define APPNAME "Ledgerline"
+!define APPNAME "Ledgerline CLI"
 !define PUBLISHER "Malte Kiefer"
 !define HOMEPAGE "https://github.com/MalteKiefer/ledgerline-cli"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}"
 
 Name "${APPNAME} ${VERSION}"
-; One mark everywhere: the setup, the uninstaller, the wizard pages, the
-; shortcuts and the two executables all use the icon ./cmd/gen-icon draws from
-; the same code as the tray.
 Icon "${ICON}"
 UninstallIcon "${ICON}"
 !define MUI_ICON "${ICON}"
@@ -76,8 +72,6 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\ledgerline-gui.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Start the ${APPNAME} tray icon now"
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -88,34 +82,18 @@ Section "${APPNAME} (required)" SecCore
   SectionIn RO
   SetOutPath "$INSTDIR"
   File /oname=ledgerline-cli.exe "${CLI_EXE}"
-  File /oname=ledgerline-gui.exe "${GUI_EXE}"
   File "..\..\LICENSE"
   File "..\..\README.md"
 
   WriteRegStr HKLM "Software\${APPNAME}" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\${APPNAME}" "Version" "${VERSION}"
 
-  ; Add/Remove Programs entry, including the size so Windows reports it
-  ; honestly rather than as unknown.
-  ; The desktop client keeps its diary next to the programs, which is where
-  ; someone looks for it. Program Files is read-only for a normal account, so
-  ; the directory is created here and granted write access to the machine's
-  ; users; without that the tray would silently fall back to its per-user
-  ; configuration directory.
-  ;
-  ; The trade-off is deliberate and narrow: this one subdirectory is writable by
-  ; any local user, so on a shared machine another user could read the log or
-  ; fill it. Nothing is ever executed or trusted from it.
-  CreateDirectory "$INSTDIR\logs"
-  nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$INSTDIR\logs" /grant *S-1-5-32-545:(OI)(CI)M'
-  Pop $0
-
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr   HKLM "${UNINSTKEY}" "DisplayName"     "${APPNAME}"
   WriteRegStr   HKLM "${UNINSTKEY}" "DisplayVersion"  "${VERSION}"
   WriteRegStr   HKLM "${UNINSTKEY}" "Publisher"       "${PUBLISHER}"
   WriteRegStr   HKLM "${UNINSTKEY}" "URLInfoAbout"    "${HOMEPAGE}"
-  WriteRegStr   HKLM "${UNINSTKEY}" "DisplayIcon"     "$INSTDIR\ledgerline-gui.exe"
+  WriteRegStr   HKLM "${UNINSTKEY}" "DisplayIcon"     "$INSTDIR\ledgerline-cli.exe"
   WriteRegStr   HKLM "${UNINSTKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr   HKLM "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoModify" 1
@@ -127,7 +105,6 @@ SectionEnd
 
 Section "Start menu shortcuts" SecStartMenu
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
-  CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\ledgerline-gui.exe" "" "$INSTDIR\ledgerline-gui.exe" 0
   ; A shell in the install directory: the CLI is the tool most of this product
   ; is, and a Start-menu entry saves hunting for a terminal.
   CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME} CLI.lnk" "$SYSDIR\cmd.exe" '/K "cd /d %USERPROFILE% && ledgerline-cli --help"' "$INSTDIR\ledgerline-cli.exe" 0
@@ -138,55 +115,23 @@ Section "Add to PATH (all users)" SecPath
   Call AddInstDirToPath
 SectionEnd
 
-Section /o "Start the tray icon at sign-in" SecAutostart
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}" '"$INSTDIR\ledgerline-gui.exe"'
-SectionEnd
-
-; The Explorer right-click menu is machine-wide registry verbs under
-; HKLM\SOFTWARE\Classes, so it can only be written by an administrator. The
-; installer already runs as one, which is why it is registered here rather than
-; on first launch: doing it later would mean a consent prompt at a moment the
-; user did not ask for one.
-;
-; Per-user verbs under HKCU were tried first and Explorer did not render them on
-; a test machine, so machine-wide it is; the same shape Git uses.
-Section "Explorer right-click menu" SecShellMenu
-  nsExec::ExecToLog '"$INSTDIR\ledgerline-cli.exe" shell-menu install'
-SectionEnd
-
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "The ledgerline-cli command and the ledgerline-gui tray icon."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} "Shortcuts for the tray icon, a CLI shell and the uninstaller."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "The ledgerline-cli command."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} "Shortcuts for a CLI shell and the uninstaller."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} "Make ledgerline-cli runnable from any terminal."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecAutostart} "Run the tray icon automatically when you sign in."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecShellMenu} "Add share, encrypt, upload and sync to the right-click menu for files and folders."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
-  ; The shell menu goes before the files: removing it needs the CLI that is
-  ; about to be deleted, and a leftover verb would point at a program that no
-  ; longer exists.
-  nsExec::ExecToLog '"$INSTDIR\ledgerline-cli.exe" shell-menu remove'
-
-  ; Stop the tray next: an open handle on the .exe would leave it behind.
-  nsExec::Exec 'taskkill /IM ledgerline-gui.exe /F'
-
   Delete "$INSTDIR\ledgerline-cli.exe"
-  Delete "$INSTDIR\ledgerline-gui.exe"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\uninstall.exe"
-  ; The logs are ours: created by this installer, written only by our programs.
-  Delete "$INSTDIR\logs\*.log"
-  RMDir "$INSTDIR\logs"
   RMDir "$INSTDIR"
 
-  Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME} CLI.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
   RMDir "$SMPROGRAMS\${APPNAME}"
 
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
   DeleteRegKey HKLM "${UNINSTKEY}"
   DeleteRegKey HKLM "Software\${APPNAME}"
 

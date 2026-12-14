@@ -106,7 +106,7 @@ jobs:
       # from this code, which is why the Go toolchain is pinned in go.mod.
       - name: govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./...
 
       # A leaked bearer token or key in a commit is the worst outcome for a

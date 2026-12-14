@@ -2,103 +2,108 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"net/url"
-	"strconv"
+	"net/http"
+	"time"
 )
 
-// GalleryPhoto is a photo row from the plaintext gallery API (GalleryPhoto
-// schema). Bytes are never in this struct; download them via DownloadPhoto.
-// Nullable columns are pointers so "absent" is distinct from a zero value.
-type GalleryPhoto struct {
-	ID        int64    `json:"id"`
-	Name      string   `json:"name"`
-	Mime      *string  `json:"mime"`
-	Width     *int     `json:"width"`
-	Height    *int     `json:"height"`
-	Size      int64    `json:"size"`
-	Favorite  bool     `json:"favorite"`
-	Thumb     bool     `json:"thumb"`
-	Preview   bool     `json:"preview"`
-	Motion    bool     `json:"motion"`
+// uploadTimeout bounds a single blob transfer; media can be large.
+const uploadTimeout = 5 * time.Minute
+
+// ErrVersionConflict is returned by SaveGalleryStore when the server's manifest
+// version has moved on and the caller must reload, re-apply and retry.
+var ErrVersionConflict = fmt.Errorf("gallery store version conflict")
+
+// ErrMissingShard is returned when the server rejects a store PUT (422
+// missing_shard) because the new root references a blob with no ledger row — i.e.
+// a shard upload never durably landed. The write is refused to prevent persisting
+// a root that dangles at a missing shard (the sharded-store data-loss failure
+// mode). The caller must NOT drop the ref; retry after the upload settles.
+var ErrMissingShard = fmt.Errorf("store rejected: root references a shard with no stored blob (missing_shard)")
+
+// isMissingShard reports whether an APIError carries the missing_shard code.
+func isMissingShard(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Code == "missing_shard"
+}
+
+// SealedStore is the opaque manifest envelope: ciphertext plus a monotonic
+// version for optimistic concurrency.
+type SealedStore struct {
+	Ciphertext string `json:"ciphertext"`
+	Version    int64  `json:"version"`
+}
+
+// GalleryStore fetches the sealed gallery manifest and its version.
+func (c *Client) GalleryStore(ctx context.Context) (SealedStore, error) {
+	var out SealedStore
+	if err := c.request(ctx, "GET", "/api/v1/gallery/store", nil, &out); err != nil {
+		return SealedStore{}, err
+	}
+	return out, nil
+}
+
+// SaveGalleryStore writes the sealed root and its live shard references.
+func (c *Client) SaveGalleryStore(ctx context.Context, ciphertext string, version int64, shards []string) (int64, error) {
+	return c.SaveShardedStore(ctx, "gallery", ciphertext, version, shards)
+}
+
+// UploadGalleryBlob uploads opaque blob bytes (already encrypted + padded) and
+// returns the server-assigned blob id.
+func (c *Client) UploadGalleryBlob(ctx context.Context, data []byte) (string, error) {
+	return c.uploadBlob(ctx, "/api/v1/gallery/upload", data)
+}
+
+// GetGalleryBlob downloads an opaque blob's bytes (still encrypted).
+func (c *Client) GetGalleryBlob(ctx context.Context, id string) ([]byte, error) {
+	return c.getBlob(ctx, "/api/v1/gallery/raw/"+id)
+}
+
+// ProcessFace is one detected face in a ProcessResult.
+type ProcessFace struct {
+	Score     float64   `json:"score"`
+	Box       []float64 `json:"box"`
+	Embedding []float64 `json:"embedding"`
+	Crop      string    `json:"crop"` // base64 JPEG, may be empty
+}
+
+// ProcessExif is the extracted EXIF subset.
+type ProcessExif struct {
+	TakenAt string   `json:"taken_at"`
+	Lat     *float64 `json:"lat"`
+	Lon     *float64 `json:"lon"`
+	Camera  *string  `json:"camera"`
+}
+
+// ProcessResult is local processing output. Binary
+// derivations (thumb/medium/motion, face crops) are base64-encoded.
+type ProcessResult struct {
 	MediaType string   `json:"media_type"`
-	Status    string   `json:"status"`
-	Duration  *int     `json:"duration"`
-	Rotation  int      `json:"rotation"`
-	FlipH     bool     `json:"flip_h"`
-	TakenAt   *string  `json:"taken_at"`
-	Camera    *string  `json:"camera"`
-	Place     *string  `json:"place"`
-	Lat       *float64 `json:"lat"`
-	Lng       *float64 `json:"lng"`
-	Version   int      `json:"version"`
-	CreatedAt *string  `json:"created_at"`
+	Width     int      `json:"width"`
+	Height    int      `json:"height"`
+	Duration  *float64 `json:"duration"`
+	ContentID *string  `json:"content_id"`
+	// Model identifies the local embedding model, if used.
+	Model     string          `json:"model"`
+	Exif      ProcessExif     `json:"exif"`
+	Place     json.RawMessage `json:"place"`
+	Embedding json.RawMessage `json:"embedding"`
+	Phash     json.RawMessage `json:"phash"`
+	Faces     []ProcessFace   `json:"faces"`
+	Thumb     string          `json:"thumb"`  // base64 JPEG
+	Medium    string          `json:"medium"` // base64 JPEG
+	Motion    string          `json:"motion"` // base64 video, may be empty
 }
 
-// ListPhotos returns every photo for the current user (newest capture first),
-// without bytes. GET /gallery/data.
-func (c *Client) ListPhotos(ctx context.Context) ([]GalleryPhoto, error) {
-	var photos []GalleryPhoto
-	var cursor string
-	for {
-		query := url.Values{"limit": {"500"}}
-		if cursor != "" {
-			query.Set("cursor", cursor)
-		}
-		var resp struct {
-			Photos     []GalleryPhoto `json:"photos"`
-			NextCursor *string        `json:"next_cursor"`
-		}
-		if err := c.request(ctx, "GET", "/api/v1/gallery/data?"+query.Encode(), nil, &resp); err != nil {
-			return nil, err
-		}
-		photos = append(photos, resp.Photos...)
-		if resp.NextCursor == nil || *resp.NextCursor == "" {
-			return photos, nil
-		}
-		if *resp.NextCursor == cursor {
-			return nil, fmt.Errorf("gallery pagination returned the same cursor twice")
-		}
-		cursor = *resp.NextCursor
-	}
-}
-
-// UploadPhoto uploads one image/video whole (multipart POST /gallery). The
-// returned bool is true when the server de-duplicated by sha256 (HTTP 200 with
-// the existing photo) rather than creating a new row (HTTP 201).
-func (c *Client) UploadPhoto(ctx context.Context, fileName string, open func() (io.ReadCloser, error)) (GalleryPhoto, bool, error) {
-	var resp struct {
-		Photo     GalleryPhoto `json:"photo"`
-		Duplicate bool         `json:"duplicate"`
-	}
-	status, err := c.uploadMultipart(ctx, "/api/v1/gallery", "file", fileName, nil, open, &resp)
+// do runs a request (built by newReq, so its body can be replayed on a retry)
+// through the shared 429/503 backoff and decodes a 2xx JSON body into out.
+func (c *Client) do(ctx context.Context, newReq func() (*http.Request, error), out any) error {
+	resp, err := c.retriableDo(ctx, newReq)
 	if err != nil {
-		return GalleryPhoto{}, false, err
+		return err
 	}
-	return resp.Photo, status == 200 || resp.Duplicate, nil
-}
-
-// DownloadPhoto streams a photo's bytes to w. variant is "original" (default) or
-// "edited" (rotation/flip baked in). GET /gallery/{id}/download.
-func (c *Client) DownloadPhoto(ctx context.Context, id int64, variant string, w io.Writer) error {
-	path := "/api/v1/gallery/" + strconv.FormatInt(id, 10) + "/download"
-	if variant != "" {
-		path += "?" + url.Values{"variant": {variant}}.Encode()
-	}
-	return c.getStream(ctx, path, w)
-}
-
-// DeletePhoto moves one photo to the trash (soft delete). DELETE /gallery/{id}.
-func (c *Client) DeletePhoto(ctx context.Context, id int64) error {
-	return c.request(ctx, "DELETE", "/api/v1/gallery/"+strconv.FormatInt(id, 10), nil, nil)
-}
-
-// BulkDeletePhotos moves many photos to the trash in one call.
-// POST /gallery/bulk-destroy.
-func (c *Client) BulkDeletePhotos(ctx context.Context, ids []int64) error {
-	if len(ids) == 0 {
-		return fmt.Errorf("no photo ids given")
-	}
-	return c.request(ctx, "POST", "/api/v1/gallery/bulk-destroy", map[string][]int64{"ids": ids}, nil)
+	defer resp.Body.Close()
+	return readJSON(resp, out, 64<<20)
 }

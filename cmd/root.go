@@ -73,7 +73,8 @@ func NewRootCommand() *cobra.Command {
 		Short: "Command-line client for Ledgerline",
 		Long: "ledgerline-cli is a console client for a self-hosted Ledgerline server.\n\n" +
 			"Authenticate once with `auth login` (a copy/paste code from the web\n" +
-			"profile), then run commands such as `gallery upload` and `files sync`.",
+			"profile), then run commands such as `gallery upload`. Authentication is\n" +
+			"zero-knowledge: the stored token proves identity only.",
 		Version:       version.Current().Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -87,10 +88,8 @@ func NewRootCommand() *cobra.Command {
 		newAuthCommand(),
 		newGalleryCommand(),
 		newFilesCommand(),
-		newSyncCommand(),
+		newTodoCommand(),
 		newAuditCommand(),
 	)
-	// Shell integration is Windows-only; on other platforms this adds nothing.
-	root.AddCommand(platformCommands()...)
 	return root
 }

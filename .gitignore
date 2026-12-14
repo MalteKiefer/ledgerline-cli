@@ -25,3 +25,13 @@ coverage.txt
 *.key
 *token*
 .claude/checkpoints/
+
+# Local handover and analysis
+HANDOVER.md
+graphify-out/
+
+/ledgerline-cli
+/ledgerline-cli.exe
+
+/sbom.*.tmp
+/sbom.new.json

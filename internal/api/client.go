@@ -77,9 +77,12 @@ func WithCertPinner(p CertPinner) Option {
 func New(baseURL string, opts ...Option) (*Client, error) {
 	u, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil {
-		return nil, fmt.Errorf("invalid server URL: %w", err)
+		return nil, errors.New("invalid server URL")
 	}
-	if u.Host == "" {
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, errors.New("server URL must not include credentials, query parameters or fragments")
+	}
+	if u.Hostname() == "" {
 		return nil, fmt.Errorf("server URL must include a host, e.g. https://ledger.example.com")
 	}
 	if err := validateScheme(u); err != nil {
@@ -98,6 +101,11 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 			installPinning(c.httpClient, u.Host, c.pinner)
 		}
 	}
+	// The API is single origin and has no redirect endpoints. Do not follow
+	// redirects with credentials or POST bodies, even with a custom client.
+	transportClient := *c.httpClient
+	transportClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.httpClient = &transportClient
 	return c, nil
 }
 
@@ -118,29 +126,13 @@ func installPinning(hc *http.Client, host string, p CertPinner) {
 	}
 }
 
-// hardenedClient builds the default HTTP client: TLS 1.3 only and a redirect
-// policy that refuses scheme downgrades and cross-host hops (the API is
-// single-origin, so the bearer and any transient plaintext must never follow a
-// redirect off it). TLS 1.3 is the mandated floor; loopback http is still allowed
-// for local development (handled by the redirect/scheme checks, not here).
+// hardenedClient builds the default TLS 1.3 client.
 func hardenedClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
 	return &http.Client{
 		Timeout:   DefaultTimeout,
 		Transport: transport,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) == 0 {
-				return nil
-			}
-			if req.URL.Scheme != "https" && !isLoopback(req.URL.Hostname()) {
-				return errors.New("refusing redirect to a non-https URL")
-			}
-			if req.URL.Host != via[0].URL.Host {
-				return errors.New("refusing cross-host redirect")
-			}
-			return nil
-		},
 	}
 }
 
@@ -193,9 +185,7 @@ type APIError struct {
 
 // Error implements error.
 func (e *APIError) Error() string {
-	if e.Message != "" {
-		return fmt.Sprintf("server error %d: %s", e.StatusCode, e.Message)
-	}
+	// A gateway error may echo a credential or submitted value.
 	return fmt.Sprintf("server error %d", e.StatusCode)
 }
 
@@ -240,6 +230,10 @@ func (c *Client) request(ctx context.Context, method, path string, body, out any
 		return err
 	}
 	defer resp.Body.Close()
+	if _, store := out.(*SealedStore); store {
+		// Allow the 64 MiB root plus JSON string escaping.
+		return readJSON(resp, out, 128<<20)
+	}
 	return readJSON(resp, out, 8<<20)
 }
 
@@ -255,11 +249,13 @@ func (c *Client) retriableDo(ctx context.Context, newReq func() (*http.Request, 
 		if err != nil {
 			return nil, err
 		}
+		// A lost response must not create another upload session or blob.
+		single := req.Method == http.MethodPost && (strings.HasSuffix(req.URL.Path, "/upload/init") || strings.HasSuffix(req.URL.Path, "/upload"))
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
 			// Transport-level failure (no HTTP response). Retry a transient one
 			// unless the caller's context is already done.
-			if attempt < maxRetries && ctx.Err() == nil && isTransientNetErr(err) {
+			if !single && attempt < maxRetries && ctx.Err() == nil && isTransientNetErr(err) {
 				if werr := sleepBackoff(ctx, &APIError{}, attempt); werr != nil {
 					return nil, werr
 				}
@@ -273,7 +269,7 @@ func (c *Client) retriableDo(ctx context.Context, newReq func() (*http.Request, 
 		apiErr := decodeError(resp)
 		resp.Body.Close()
 		var ae *APIError
-		if attempt >= maxRetries || !errors.As(apiErr, &ae) || !retryable(ae.StatusCode) {
+		if single || attempt >= maxRetries || !errors.As(apiErr, &ae) || !retryable(ae.StatusCode) {
 			return nil, apiErr
 		}
 		if werr := sleepBackoff(ctx, ae, attempt); werr != nil {
@@ -288,7 +284,7 @@ func readJSON(resp *http.Response, out any, limit int64) error {
 	if out == nil {
 		return nil
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	data, err := readBounded(resp.Body, limit)
 	if err != nil {
 		return err
 	}

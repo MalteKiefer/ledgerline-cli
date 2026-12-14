@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,6 +30,12 @@ func TestAuthedClientRemoteWipe(t *testing.T) {
 	if _, err := session.Save(session.Session{ServerURL: srv.URL, UserID: 1, Token: "tok"}); err != nil {
 		t.Fatal(err)
 	}
+	// User files and trust pins must survive a remote wipe.
+	for _, name := range []string{"pins.json", "unrelated.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("preserve"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Leave a stray sync-state file to prove the whole dir is wiped.
 	if err := os.MkdirAll(filepath.Join(dir, "sync-state"), 0o700); err != nil {
 		t.Fatal(err)
@@ -44,5 +51,13 @@ func TestAuthedClientRemoteWipe(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "sync-state")); !os.IsNotExist(err) {
 		t.Fatal("sync-state survived the remote wipe")
+	}
+	for _, name := range []string{"pins.json", "unrelated.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := session.LoadVaultKey(func() ([32]byte, error) { t.Fatal("no session should remain"); return [32]byte{}, nil }); !errors.Is(err, session.ErrNoVaultKey) {
+		t.Fatal("vault key survived the remote wipe")
 	}
 }

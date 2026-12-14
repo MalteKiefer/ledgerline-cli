@@ -7,26 +7,10 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"sync"
 	"time"
 )
-
-// IsTTY reports whether w is an interactive terminal (a character device), so
-// callers can enable in-place animation only when it will not corrupt piped or
-// redirected output. It needs no external dependency.
-func IsTTY(w io.Writer) bool {
-	f, ok := w.(*os.File)
-	if !ok {
-		return false
-	}
-	info, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
-}
 
 // Prompt writes label to out and reads a single trimmed line from in. An empty
 // line returns the empty string; callers decide whether that is acceptable.
@@ -193,20 +177,4 @@ func (p *ProgressBar) Finish() {
 		fmt.Fprintf(p.out, "\r%s\r", strings.Repeat(" ", p.last))
 		p.last = 0
 	}
-}
-
-// HumanBytes renders a byte count with a binary unit ("1.4 GiB"), the form the
-// CLI prints for storage usage. It lives here so the tray GUI shows exactly the
-// same string as the terminal.
-func HumanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }

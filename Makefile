@@ -8,7 +8,6 @@
 # `make check`   — vet + gofmt verification + tests (+ race)
 
 BINARY      := ledgerline-cli
-GUI_BINARY  := ledgerline-gui
 PKG         := github.com/MalteKiefer/ledgerline-cli/internal/version
 
 # Version derives from the current git tag; commit is always stamped. BUILD_DATE
@@ -27,13 +26,10 @@ CYCLONEDX_VERSION := v1.10.0
 NFPM_VERSION := v2.47.0
 
 # Pinned Windows resource compiler. It stamps the icon, the version fields and
-# the side-by-side manifest (themed controls + per-monitor DPI) into the two
-# .exe files; Go itself can only link a .syso, not produce one.
+# the side-by-side manifest (themed controls + per-monitor DPI) into the
+# CLI executable; Go itself can only link a .syso, not produce one.
 GOVERSIONINFO_VERSION := v1.5.0
 
-# The icon is drawn by ./cmd/gen-icon from the same code the tray uses, so the
-# executable, the installer, the shortcut and the notification area cannot show
-# different marks.
 ICON := packaging/windows/ledgerline.ico
 
 # Numeric version parts for the Windows VERSIONINFO resource, which only accepts
@@ -68,10 +64,6 @@ PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 win
 # Arches that get a .deb and .rpm.
 PKG_ARCHES := amd64 arm64
 
-# The tray GUI ships for Windows first; the Linux and macOS trays are separate
-# work (StatusNotifierItem, Cocoa) and are not built here yet.
-GUI_PLATFORMS := windows/amd64 windows/arm64
-
 .PHONY: icon
 icon:
 	@go run ./cmd/gen-icon -o $(ICON)
@@ -90,7 +82,6 @@ resources: icon
 			-product-ver-patch $(VER_PATCH) -product-ver-build $(VER_BUILD) \
 			-file-version "$(VERSION)" -product-version "$(VERSION)" \
 			packaging/windows/versioninfo.json ; \
-		cp resource_windows_$$arch.syso cmd/$(GUI_BINARY)/ ; \
 	done
 	@echo "wrote Windows resource objects"
 
@@ -104,7 +95,7 @@ build:
 install:
 	CGO_ENABLED=0 go install -trimpath -ldflags "$(LDFLAGS)" .
 
-# install-windows-local replaces the installed programs with the ones in ./bin,
+# install-windows-local replaces the installed CLI with the one in ./bin,
 # for testing a change on the machine that built it without stepping through the
 # installer. The work is in a PowerShell script rather than inline here because
 # the elevation and the quoting are unreadable as a make recipe.
@@ -123,22 +114,7 @@ release: resources
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch \
 			go build -trimpath -ldflags "$(LDFLAGS)" -o $$out . ; \
 	done
-	@$(MAKE) --no-print-directory release-gui
 	@echo "release binaries in ./dist"
-
-# The tray GUI links with -H=windowsgui so starting it from the Start menu does
-# not flash a console window. Everything else matches the CLI build.
-.PHONY: release-gui
-release-gui:
-	@mkdir -p dist
-	@set -e; for platform in $(GUI_PLATFORMS); do \
-		os=$${platform%/*}; arch=$${platform#*/}; \
-		ext=""; [ "$$os" = "windows" ] && ext=".exe"; \
-		out=dist/$(GUI_BINARY)-$(VERSION)-$$os-$$arch$$ext; \
-		echo "building $$out"; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch \
-			go build -trimpath -ldflags "$(LDFLAGS) -H=windowsgui" -o $$out ./cmd/$(GUI_BINARY) ; \
-	done
 
 .PHONY: test
 test:
@@ -201,8 +177,8 @@ package: release completions
 	@rm -rf dist/pkg
 	@echo "packages in ./dist"
 
-# installer-windows wraps the Windows CLI + tray GUI into one setup .exe per
-# arch (Start-menu shortcuts, PATH entry, optional autostart, uninstaller).
+# installer-windows wraps the Windows CLI into one setup .exe per
+# arch (Start-menu shortcuts, PATH entry, uninstaller).
 # makensis resolves File paths relative to the script's own directory and wants
 # backslash separators, hence the ..\..\dist form.
 .PHONY: installer-windows
@@ -214,7 +190,6 @@ installer-windows: release icon
 			-DVERSION=$(PKG_VERSION) \
 			-DICON=..\\..\\$(ICON) \
 			-DCLI_EXE=..\\..\\dist\\$(BINARY)-$(VERSION)-windows-$$arch.exe \
-			-DGUI_EXE=..\\..\\dist\\$(GUI_BINARY)-$(VERSION)-windows-$$arch.exe \
 			-DOUTFILE=..\\..\\dist\\$(BINARY)-setup-$(VERSION)-$$arch.exe \
 			packaging/windows/installer.nsi ; \
 	done

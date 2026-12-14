@@ -3,85 +3,63 @@ package api
 import (
 	"context"
 	"fmt"
-	"io"
-	"mime/multipart"
-	"net/http"
+	"strconv"
 )
 
-// uploadMultipart POSTs a streamed multipart/form-data body to path: the optional
-// string fields, then one file part (fieldName) whose bytes come from open. The
-// body is streamed through an io.Pipe so a large file is never buffered whole.
-//
-// open must return a FRESH reader each call so the request can be replayed across
-// the transport's retry/backoff (a bursty parallel upload periodically 429s or
-// hits a struggling gateway). The returned status code lets callers distinguish
-// 200 (duplicate) from 201 (created). A 2xx body, if any, is decoded into out.
-func (c *Client) uploadMultipart(ctx context.Context, path, fieldName, fileName string, fields map[string]string, open func() (io.ReadCloser, error), out any) (int, error) {
-	var status int
-	resp, err := c.retriableDo(ctx, func() (*http.Request, error) {
-		src, err := open()
-		if err != nil {
-			return nil, err
-		}
-		pr, pw := io.Pipe()
-		mw := multipart.NewWriter(pw)
-		go func() {
-			defer src.Close()
-			for k, v := range fields {
-				if err := mw.WriteField(k, v); err != nil {
-					_ = pw.CloseWithError(err)
-					return
-				}
-			}
-			part, err := mw.CreateFormFile(fieldName, fileName)
-			if err != nil {
-				_ = pw.CloseWithError(err)
-				return
-			}
-			if _, err := io.Copy(part, src); err != nil {
-				_ = pw.CloseWithError(err)
-				return
-			}
-			if err := mw.Close(); err != nil {
-				_ = pw.CloseWithError(err)
-				return
-			}
-			_ = pw.Close()
-		}()
+const partLimit = 8 << 20
 
-		req, err := http.NewRequestWithContext(ctx, "POST", c.endpoint(path), pr)
-		if err != nil {
-			return nil, err
-		}
-		c.applyAuth(req)
-		req.Header.Set("Content-Type", mw.FormDataContentType())
-		return req, nil
-	})
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	status = resp.StatusCode
-	return status, readJSON(resp, out, 8<<20)
+type partReceipt struct {
+	Part int    `json:"part"`
+	ETag string `json:"etag"`
 }
 
-// getStream GETs path and copies the response body to w, bypassing JSON decoding.
-// Used for raw blob/photo/file downloads. Non-2xx becomes an *APIError.
-func (c *Client) getStream(ctx context.Context, path string, w io.Writer) error {
-	resp, err := c.retriableDo(ctx, func() (*http.Request, error) {
-		req, err := http.NewRequestWithContext(ctx, "GET", c.endpoint(path), nil)
-		if err != nil {
-			return nil, err
+func (c *Client) multipartUpload(ctx context.Context, path string, data []byte, progress func(int64, int64)) (string, error) {
+	var session struct {
+		Token, ID string
+		PartSize  int
+	}
+	if err := c.request(ctx, "POST", path+"/init", map[string]int{"size": len(data)}, &session); err != nil {
+		return "", err
+	}
+	if session.Token == "" {
+		return "", fmt.Errorf("api: missing upload token")
+	}
+	finished := false
+	defer func() {
+		if !finished {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), DefaultTimeout)
+			defer cancel()
+			_ = c.request(cleanup, "POST", path+"/abort", map[string]string{"token": session.Token}, nil)
 		}
-		c.applyAuth(req)
-		return req, nil
-	})
-	if err != nil {
-		return err
+	}()
+	size := session.PartSize
+	if session.ID == "" || size < 1 || size > partLimit || (len(data)-1)/size >= 10000 {
+		return "", fmt.Errorf("api: invalid multipart session")
 	}
-	defer resp.Body.Close()
-	if _, err := io.Copy(w, resp.Body); err != nil {
-		return fmt.Errorf("download: %w", err)
+	var parts []partReceipt
+	for start := 0; start < len(data); start += size {
+		n := len(parts) + 1
+		end := min(start+size, len(data))
+		var receipt partReceipt
+		fields := map[string]string{"token": session.Token, "part": strconv.Itoa(n)}
+		if err := c.sendBlob(ctx, path+"/part", data[start:end], fields, nil, &receipt); err != nil {
+			return "", err
+		}
+		if receipt.Part != n || receipt.ETag == "" {
+			return "", fmt.Errorf("api: invalid receipt for part %d", n)
+		}
+		parts = append(parts, receipt)
+		if progress != nil {
+			progress(int64(end), int64(len(data)))
+		}
 	}
-	return nil
+	var out struct{ ID string }
+	if err := c.request(ctx, "POST", path+"/complete", map[string]any{"token": session.Token, "parts": parts}, &out); err != nil {
+		return "", err
+	}
+	if out.ID != session.ID {
+		return "", fmt.Errorf("api: unexpected completed blob ID")
+	}
+	finished = true
+	return out.ID, nil
 }

@@ -15,7 +15,7 @@
     "LegalCopyright": "Malte Kiefer",
     "OriginalFilename": "ledgerline.exe",
     "ProductName": "Ledgerline",
-    "Comments": "Command-line client and desktop tray for a Ledgerline server. Version fields are stamped at build time from the git tag."
+    "Comments": "Command-line client for a Ledgerline server. Version fields are stamped at build time from the git tag."
   },
   "VarFileInfo": {
     "Translation": { "LangID": "0409", "CharsetID": "04B0" }
