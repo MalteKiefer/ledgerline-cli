@@ -1,9 +1,11 @@
 package session
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +53,17 @@ func TestSaveLoadRoundTripUsesKeyring(t *testing.T) {
 		t.Fatal("token leaked into the plaintext config file")
 	}
 
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for name := range fields {
+		switch name {
+		case "server_url", "user_id", "user_name", "user_email", "backend":
+		default:
+			t.Fatalf("unexpected session field on disk: %s", name)
+		}
+	}
 	got, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -60,7 +73,7 @@ func TestSaveLoadRoundTripUsesKeyring(t *testing.T) {
 	}
 }
 
-func TestConfigFileIsOwnerOnly(t *testing.T) {
+func TestConfigFilePermissions(t *testing.T) {
 	dir := isolate(t)
 	if _, err := Save(sample()); err != nil {
 		t.Fatal(err)
@@ -69,7 +82,11 @@ func TestConfigFileIsOwnerOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
+	if !info.Mode().IsRegular() {
+		t.Fatal("expected a regular session file")
+	}
+	// Windows reports only the read-only attribute through FileMode. Access is governed by ACLs.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o600 {
 		t.Fatalf("config perms = %o, want 600", perm)
 	}
 }

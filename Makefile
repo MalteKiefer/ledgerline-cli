@@ -187,7 +187,7 @@ installer-windows: release icon
 	@set -e; for arch in $(PKG_ARCHES); do \
 		echo "building dist/$(BINARY)-setup-$(VERSION)-$$arch.exe"; \
 		makensis -V2 \
-			-DVERSION=$(PKG_VERSION) \
+			-DVERSION=$(VER_MAJOR).$(VER_MINOR).$(VER_PATCH) \
 			-DICON=..\\..\\$(ICON) \
 			-DCLI_EXE=..\\..\\dist\\$(BINARY)-$(VERSION)-windows-$$arch.exe \
 			-DOUTFILE=..\\..\\dist\\$(BINARY)-setup-$(VERSION)-$$arch.exe \

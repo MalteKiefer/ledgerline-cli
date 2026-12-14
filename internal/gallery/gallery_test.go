@@ -427,7 +427,8 @@ func TestDownloadPlanDisambiguatesNames(t *testing.T) {
 		{ID: "cccccccc3333", Name: "IMG_2.jpg", MediaType: "image"}, // unique name → kept as-is
 		{ID: "dddddddd4444", Name: "trashed.jpg", MediaType: "image", Trashed: "2021-01-01T00:00:00"},
 	}
-	targets := Plan(recs, "/out", Filter{Images: true, Videos: true})
+	out := t.TempDir()
+	targets := Plan(recs, out, Filter{Images: true, Videos: true})
 	if len(targets) != 3 {
 		t.Fatalf("want 3 targets (trashed excluded), got %d", len(targets))
 	}
@@ -438,10 +439,10 @@ func TestDownloadPlanDisambiguatesNames(t *testing.T) {
 		}
 		paths[tg.Path] = true
 	}
-	if !paths["/out/IMG_2.jpg"] {
+	if !paths[filepath.Join(out, "IMG_2.jpg")] {
 		t.Fatal("uniquely-named photo should keep its name")
 	}
-	if !paths["/out/IMG_1_aaaaaaaa.jpg"] || !paths["/out/IMG_1_bbbbbbbb.jpg"] {
+	if !paths[filepath.Join(out, "IMG_1_aaaaaaaa.jpg")] || !paths[filepath.Join(out, "IMG_1_bbbbbbbb.jpg")] {
 		t.Fatalf("colliding names should be disambiguated by id: %+v", paths)
 	}
 }

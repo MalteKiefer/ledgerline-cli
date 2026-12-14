@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Restore encrypted file sync and task operations. Serve files through an authenticated, read only WebDAV mount on loopback.
 * Require Go 1.27.5. Update dependencies and the CycloneDX inventory.
 
+### Fixed
+
+* Verify gallery export paths with native separators and check session metadata on every platform. Use a numeric Windows installer version for branch builds.
+
 ### Breaking changes
 
 * The console package excludes the Windows tray, Explorer integration, WebDAV writes and commands tied to the former plaintext REST API. See the README before upgrading.
